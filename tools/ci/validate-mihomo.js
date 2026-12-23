@@ -258,6 +258,13 @@ function main() {
       addTun: true,
       mihomoPerProxyTun: true,
       excludeFilter: '(?i)ru|russia',
+      headers: {
+        'User-Agent': 'firc/1.1.1',
+        'X-HWID': '75e0e51ceb5f622e',
+        'X-Device-OS': 'KeeneticOS',
+        'X-Ver-OS': '5.02.C.1.0-1',
+        'X-Device-Model': 'MTC (KN-1910)',
+      },
     }, wgBean ? [wgBean] : []);
 
     validateMihomoYaml(y, 'mihomo_subscription.yaml');
@@ -265,6 +272,15 @@ function main() {
     assert(/\n    proxy: DIRECT\n/.test(y), 'Mihomo subscription-mode: expected DIRECT provider bootstrap');
     assert((y.match(/exclude-filter: "\(\?i\)ru\|russia"/g) || []).length === 2,
       'Mihomo subscription-mode: exclude-filter must apply to every provider');
+    assert(y.includes('User-Agent:\n        - "firc/1.1.1"'), 'Mihomo subscription-mode: expected User-Agent header');
+    assert(y.includes('X-HWID:\n        - "75e0e51ceb5f622e"'), 'Mihomo subscription-mode: expected X-HWID header');
+    assert(y.includes('X-Device-Model:\n        - "MTC (KN-1910)"'), 'Mihomo subscription-mode: expected X-Device-Model header');
+    const yEmptyHeaders = buildYaml(web4core, inputSub, {
+      mihomoSubscriptionMode: true,
+      headers: { 'User-Agent': '', 'X-HWID': '  ' },
+    }, wgBean ? [wgBean] : []);
+    assert(!/\n    header:/.test(yEmptyHeaders), 'Mihomo subscription-mode: empty headers must be omitted');
+    validateMihomoYaml(yEmptyHeaders, 'mihomo_subscription_empty_headers.yaml');
     console.log('✅ Mihomo subscription-mode ok');
   } catch (e) {
     fail++;

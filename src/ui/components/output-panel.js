@@ -46,6 +46,7 @@ export function scrollOutIntoView() {
 export function markInputError(enabled) {
     el.links?.classList.toggle('input-error', !!enabled);
     el.links?.setAttribute('aria-invalid', String(!!enabled));
+    el.links?.setAttribute('aria-describedby', enabled ? 'sourceHint errorText' : 'sourceHint');
 }
 
 function fallbackCopy(txt, onSuccess) {

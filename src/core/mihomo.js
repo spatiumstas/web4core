@@ -81,6 +81,19 @@ function buildMihomoProxy(bean) {
         if (bean.udpOverTcp === true) obj['udp-over-tcp'] = true;
         if (bean.ipVersion) obj['ip-version'] = bean.ipVersion;
     };
+    const applyTlsExtras = (obj, source) => {
+        if (!obj || !source || typeof source !== 'object') return;
+        const ech = source.ech;
+        const echConfig = (ech?.config || ech?.configList || '').trim();
+        const echQueryServerName = (ech?.queryServerName || '').trim();
+        if (echConfig || echQueryServerName) {
+            obj['ech-opts'] = { enable: true };
+            if (echConfig) obj['ech-opts'].config = echConfig;
+            if (echQueryServerName) obj['ech-opts']['query-server-name'] = echQueryServerName;
+        }
+        if (source.pinnedPeerCertSha256 && !obj.fingerprint) obj.fingerprint = source.pinnedPeerCertSha256;
+        if (source.verifyPeerCertByName && !obj['name-cert-verify']) obj['name-cert-verify'] = source.verifyPeerCertByName;
+    };
     const applyTls = (obj) => {
         if (s.security === 'tls') {
             obj.tls = true;
@@ -93,6 +106,7 @@ function buildMihomoProxy(bean) {
             if (s.alpn && s.alpn.length) obj.alpn = s.alpn;
             if (s.allowInsecure) obj['skip-cert-verify'] = true;
             if (s.fp) obj['client-fingerprint'] = s.fp;
+            applyTlsExtras(obj, s);
             if (s.reality && s.reality.pbk) {
                 const ro = { 'public-key': s.reality.pbk };
                 if (s.reality.sid) ro['short-id'] = s.reality.sid;
@@ -295,8 +309,8 @@ function buildMihomoProxy(bean) {
                 }
             }
         } else if (s.network === 'httpupgrade') {
-            obj.network = 'httpupgrade';
-            obj['ws-opts'] = {};
+            obj.network = 'ws';
+            obj['ws-opts'] = { 'v2ray-http-upgrade': true };
             if (s.path) obj['ws-opts'].path = s.path;
             if (s.host) obj['ws-opts'].headers = { Host: s.host };
             if (s.wsEarlyData && s.wsEarlyData.max_early_data) {
@@ -328,7 +342,10 @@ function buildMihomoProxy(bean) {
         return p;
     }
     if (bean.proto === 'vless') {
-        const p = { ...base, type: 'vless', uuid: bean.auth.uuid, encryption: 'none' };
+        const enc = (bean.auth && typeof bean.auth.encryption === 'string' && bean.auth.encryption.trim())
+            ? bean.auth.encryption.trim()
+            : 'none';
+        const p = { ...base, type: 'vless', uuid: bean.auth.uuid, encryption: enc };
         if (bean.auth.flow) p.flow = bean.auth.flow;
         if (bean.auth.flow && bean.auth.flow.includes('vision')) {
             p.udp = true;
@@ -356,6 +373,9 @@ function buildMihomoProxy(bean) {
         }
         if (bean.ss.smux && bean.ss.smux.enabled) {
             p.smux = bean.ss.smux;
+        }
+        if (Number.isFinite(bean.ss.uot) && bean.ss.uot > 0) {
+            p['udp-over-tcp-version'] = bean.ss.uot;
         }
         applyCommon(p);
         return p;
@@ -408,10 +428,13 @@ function buildMihomoProxy(bean) {
             }
         }
         if (bean.hysteria2?.bbrProfile) p['bbr-profile'] = bean.hysteria2.bbrProfile;
+        if (bean.hysteria2?.brutalUp) p.up = bean.hysteria2.brutalUp;
+        if (bean.hysteria2?.brutalDown) p.down = bean.hysteria2.brutalDown;
         if (Number.isFinite(bean.hysteria2?.udpMtu) && bean.hysteria2.udpMtu > 0) p['udp-mtu'] = bean.hysteria2.udpMtu;
         if (Number.isFinite(bean.hysteria2?.handshakeTimeout) && bean.hysteria2.handshakeTimeout > 0) {
             p['handshake-timeout'] = bean.hysteria2.handshakeTimeout;
         }
+        applyTlsExtras(p, bean.hysteria2);
         applyCommon(p);
         return p;
     }
@@ -439,6 +462,8 @@ function buildMihomoProxy(bean) {
             p['request-timeout'] = /^\d+$/.test(rt) ? parseInt(rt, 10) : rt;
         }
         if (bean.tuic?.reduceRtt) p['reduce-rtt'] = true;
+        if (bean.tuic?.udp_over_stream) p['udp-over-stream'] = true;
+        applyTlsExtras(p, bean.tuic);
         applyCommon(p);
         return p;
     }
@@ -472,6 +497,12 @@ function buildMihomoProxy(bean) {
         if (Number.isFinite(wg.persistentKeepalive) && wg.persistentKeepalive > 0) p['persistent-keepalive'] = wg.persistentKeepalive;
         if (wg.reserved !== undefined) p.reserved = wg.reserved;
         if (hasPeers) p.peers = peers.map(mapPeer).filter(Boolean);
+        if (wg.remoteDnsResolve === true) p['remote-dns-resolve'] = true;
+        if (Array.isArray(wg.dns) && wg.dns.length) p.dns = wg.dns;
+        if (Number.isFinite(wg.refreshServerIPInterval) && wg.refreshServerIPInterval > 0) {
+            p['refresh-server-ip-interval'] = wg.refreshServerIPInterval;
+        }
+        if (Number.isFinite(wg.workers) && wg.workers > 0) p.workers = wg.workers;
         if (wg.ipStack && typeof wg.ipStack === 'object' && Object.keys(wg.ipStack).length) p['ip-stack'] = wg.ipStack;
         if (wg['amnezia-wg-option'] && typeof wg['amnezia-wg-option'] === 'object') {
             p['amnezia-wg-option'] = wg['amnezia-wg-option'];
@@ -513,6 +544,7 @@ function buildMihomoProxy(bean) {
         if (s.alpn && s.alpn.length) p.alpn = s.alpn;
         if (s.allowInsecure) p['skip-cert-verify'] = true;
         if (s.fp) p['client-fingerprint'] = s.fp;
+        applyTlsExtras(p, s);
         if (anytls.clientMetadata) p['client-metadata'] = anytls.clientMetadata;
         if (Number.isFinite(anytls.idleSessionCheckInterval) && anytls.idleSessionCheckInterval > 0) {
             p['idle-session-check-interval'] = anytls.idleSessionCheckInterval;
@@ -558,13 +590,7 @@ function buildMihomoProxy(bean) {
         if (tt.fingerprint) p.fingerprint = tt.fingerprint;
         if (tt.certificate) p.certificate = tt.certificate;
         if (tt.privateKey) p['private-key'] = tt.privateKey;
-        const echConfig = (s.ech?.config || s.ech?.configList || '').trim();
-        const echQueryServerName = (s.ech?.queryServerName || '').trim();
-        if (echConfig || echQueryServerName) {
-            p['ech-opts'] = { enable: true };
-            if (echConfig) p['ech-opts'].config = echConfig;
-            if (echQueryServerName) p['ech-opts']['query-server-name'] = echQueryServerName;
-        }
+        applyTlsExtras(p, s);
         if (tt.healthCheck) p['health-check'] = true;
         if (tt.quic) p.quic = true;
         if (tt.congestionController) p['congestion-controller'] = tt.congestionController;
@@ -748,10 +774,11 @@ function buildMihomoSubscriptionConfig(subscriptionUrls, extraBeans, opts) {
     subscriptionUrls.forEach((url, index) => {
         const providerName = computeProviderName(url, index, subscriptionUrls.length, usedProviderNames);
         const excludeFilter = typeof opts?.excludeFilter === 'string' ? opts.excludeFilter.trim() : '';
+        const headerEntries = Object.entries(getSubscriptionHeaders(url, opts)).map(([name, value]) => [name, [value]]);
         providers[providerName] = {
             type: 'http',
             proxy: 'DIRECT',
-            header: Object.fromEntries(Object.entries(getSubscriptionHeaders(url, opts)).map(([name, value]) => [name, [value]])),
+            ...(headerEntries.length ? { header: Object.fromEntries(headerEntries) } : {}),
             url: url,
             ...(excludeFilter ? { 'exclude-filter': excludeFilter } : {}),
             interval: SUB_REFRESH_INTERVAL,

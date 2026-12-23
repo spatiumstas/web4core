@@ -3,6 +3,9 @@ import { state } from '../state.js';
 import { toggleHidden } from '../utils/dom-utils.js';
 import { createChoicePicker } from './choice-picker.js';
 import { splitMihomoSubscriptionInput } from '../services/subscription-input.js';
+import { generateSecretHex32 } from '../services/web4core-api.js';
+import { createRequestHeadersEditor } from './request-headers.js';
+import { createInputSuggestions } from './input-suggestions.js';
 
 const DEFAULT_MIHOMO_TUN_STACK = 'gvisor';
 const MIHOMO_TUN_STACKS = [
@@ -12,6 +15,8 @@ const MIHOMO_TUN_STACKS = [
     { value: 'mips', label: 'MIPS' },
 ];
 let mihomoTunStackPicker;
+let mihomoHeadersEditor;
+let mihomoExcludeSuggestions;
 
 export function syncMihomoSubscriptionFromInput() {
     if (state.core !== 'mihomo' || !el.cbMihomoSub) return;
@@ -26,6 +31,18 @@ export function syncMihomoSubscriptionFromInput() {
 
 export function getMihomoTunStack() {
     return mihomoTunStackPicker?.getValue() || DEFAULT_MIHOMO_TUN_STACK;
+}
+
+export function getMihomoHeaders() {
+    return mihomoHeadersEditor?.getHeaders() || {};
+}
+
+export function focusMihomoHeadersError() {
+    el.settingsPanel?.classList.remove('settings-panel--collapsed');
+    if (el.settingsPanel) el.settingsPanel.inert = false;
+    el.btnChevron?.setAttribute('aria-expanded', 'true');
+    toggleHidden(el.mihomoHeadersField, false);
+    mihomoHeadersEditor?.focusInvalid();
 }
 
 export function setMihomoPerProxyTunVisible(visible) {
@@ -54,8 +71,12 @@ export function setSingboxPerProxyTunVisible(visible) {
 
 function syncExcludeFilterVisibility(core = state.core) {
     const hidden = core !== 'mihomo' || !el.cbMihomoSub?.checked;
+    if (hidden) {
+        mihomoExcludeSuggestions?.close();
+        mihomoHeadersEditor?.closeSuggestions();
+    }
     toggleHidden(el.mihomoExcludeFilterField, hidden);
-    toggleHidden(el.mihomoDeviceModelField, hidden);
+    toggleHidden(el.mihomoHeadersField, hidden);
 }
 
 function syncMihomoTunStackVisibility(core = state.core) {
@@ -106,13 +127,25 @@ export function initSettingsPanel({ validateField, updatePlaceholder, closeUrlTe
         el.outBlock?.classList.add('hidden');
         validateField(false);
     });
-    el.mihomoDeviceModel?.addEventListener('input', () => {
-        el.outBlock?.classList.add('hidden');
-        validateField(false);
+    mihomoExcludeSuggestions = createInputSuggestions({
+        input: el.mihomoExcludeFilter,
+        menu: el.mihomoExcludeFilterField?.querySelector('.flag-menu'),
+    });
+    mihomoHeadersEditor = createRequestHeadersEditor({
+        field: el.mihomoHeadersField,
+        initialHeaders: [
+            { name: 'X-HWID', value: generateSecretHex32() },
+        ],
+        onChange: () => {
+            el.outBlock?.classList.add('hidden');
+            validateField(false);
+        },
     });
     if (el.btnChevron && el.settingsPanel) {
         el.btnChevron.addEventListener('click', () => {
             closeUrlTestMenu?.();
+            mihomoExcludeSuggestions?.close();
+            mihomoHeadersEditor?.closeSuggestions();
             mihomoTunStackPicker?.setOpen(false);
             const collapsed = el.settingsPanel.classList.toggle('settings-panel--collapsed');
             el.btnChevron.setAttribute('aria-expanded', String(!collapsed));

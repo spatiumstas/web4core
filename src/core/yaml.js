@@ -11,7 +11,19 @@ function toYamlScalar(value, key) {
     return '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
 
-function toYAML(obj, indent = 0) {
+function toYamlRequestHeaders(headers, indent) {
+    const space = '  '.repeat(indent);
+    return Object.entries(headers).flatMap(([name, values]) => {
+        if (values === undefined) return [];
+        const plainName = /^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)
+            && !/^(?:null|true|false|y|n|yes|no|on|off)$/i.test(name);
+        const key = plainName ? name : JSON.stringify(name);
+        const items = Array.isArray(values) ? values : [values];
+        return [space + key + ':', ...items.map(value => space + '  - ' + JSON.stringify(String(value ?? '')))];
+    }).join('\n');
+}
+
+function toYAML(obj, indent = 0, context = '') {
     const space = '  '.repeat(indent);
     if (Array.isArray(obj)) {
         return obj.map(item => {
@@ -33,7 +45,10 @@ function toYAML(obj, indent = 0) {
             if (v === undefined) continue;
             if (k === '__comments') continue;
             if (v && typeof v === 'object') {
-                const child = toYAML(v, indent + 1);
+                // Request headers are user data, including names such as __comments.
+                const child = context === 'provider' && k === 'header'
+                    ? toYamlRequestHeaders(v, indent + 1)
+                    : toYAML(v, indent + 1, context === 'providers' ? 'provider' : '');
                 lines.push(space + k + ':');
                 if (child) {
                     lines.push(child);
@@ -66,7 +81,7 @@ function upsertSection(lines, key, sectionYaml) {
 
     const inject = [
         key + ':',
-        ...toYAML(sectionYaml, 1).split('\n'),
+        ...toYAML(sectionYaml, 1, key === 'proxy-providers' ? 'providers' : '').split('\n'),
         ''
     ];
 

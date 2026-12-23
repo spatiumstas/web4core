@@ -46,6 +46,14 @@
             stroke-linecap="round" stroke-linejoin="round">
             <path d="M6 9l6 6 6-6" />
         </symbol>
+        <symbol id="header-add" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14M5 12h14" />
+        </symbol>
+        <symbol id="header-remove" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7" />
+        </symbol>
     </svg>
     <main class="container container--stretch" aria-label="Configuration generator">
         <div class="row row--left gap-12 toolbar">
@@ -180,24 +188,54 @@
                             title="WireGuard/AmneziaWG (.conf/.awg)">
                             <span>WireGuard</span>
                         </button>
-                        <div id="mihomoDeviceModelField" class="settings-filter is-hidden">
-                            <label for="mihomoDeviceModel" class="sr-only">Device model</label>
-                            <input id="mihomoDeviceModel" class="input" type="text" placeholder="Device model"
-                                title="Device model for subscription request header (optional)" spellcheck="false"
-                                autocapitalize="off" autocomplete="off" />
-                        </div>
-                        <div id="mihomoExcludeFilterField" class="settings-filter is-hidden">
-                            <label for="mihomoExcludeFilter" class="sr-only">Exclude filter</label>
-                            <input id="mihomoExcludeFilter" class="input" type="text" placeholder="Exclude: 🇷🇺"
-                                title="Exclude subscription servers by name or regex (optional)" spellcheck="false"
-                                autocapitalize="off" autocomplete="off" />
-                        </div>
                     </div>
                     <div class="settings-panel__field">
                         <label for="tunName">TUN interfaces <span class="optional">Optional</span></label>
                         <input class="input" type="text" id="tunName"
                             placeholder="Interface(s): (tun0,tun1 or tun0:select,tun1:auto)" />
                     </div>
+                    <div id="mihomoExcludeFilterField" class="settings-panel__field is-hidden">
+                        <label for="mihomoExcludeFilter">Exclude filter <span class="optional">Optional</span></label>
+                        <input id="mihomoExcludeFilter" class="input" type="text"
+                            title="Exclude subscription servers by name or regex (optional)" spellcheck="false"
+                            autocapitalize="off" autocomplete="off" />
+                        <div id="mihomoExcludeMenu" class="flag-menu" hidden>
+                            <button type="button" data-v="🇷🇺">🇷🇺</button>
+                        </div>
+                    </div>
+                    <details id="mihomoHeadersField" class="headers-disclosure is-hidden">
+                        <summary>
+                            <svg width="16" height="16" aria-hidden="true">
+                                <use href="#chevron-down"></use>
+                            </svg>
+                            <span>Request headers</span>
+                            <button class="headers-disclosure__add" type="button" data-header-add>
+                                <svg width="16" height="16" aria-hidden="true"><use href="#header-add"></use></svg>
+                                <span>Add header</span>
+                            </button>
+                        </summary>
+                        <div class="headers-disclosure__columns" data-header-columns aria-hidden="true">
+                            <span>Header</span>
+                            <span>Value</span>
+                        </div>
+                        <div class="headers-disclosure__list" data-header-list></div>
+                        <p class="headers-disclosure__empty" data-header-empty hidden>No request headers added.</p>
+                        <template data-header-template>
+                            <div class="headers-disclosure__row">
+                                <input class="input headers-disclosure__name" type="text" data-header-name
+                                    aria-label="Header name" placeholder="Header name"
+                                    spellcheck="false" autocapitalize="off" autocomplete="off">
+                                <input class="input headers-disclosure__value" type="text" data-header-value
+                                    aria-label="Header value" placeholder="Value"
+                                    spellcheck="false" autocapitalize="off" autocomplete="off">
+                                <button class="headers-disclosure__remove" type="button" data-header-remove
+                                    aria-label="Remove header">
+                                    <svg width="16" height="16" aria-hidden="true"><use href="#header-remove"></use></svg>
+                                </button>
+                                <p class="headers-disclosure__error" data-header-error hidden></p>
+                            </div>
+                        </template>
+                    </details>
                 </div>
             </div>
             <div class="full source-field">

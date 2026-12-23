@@ -4,6 +4,10 @@ function api() {
 
 const subscriptionHwids = new Map();
 
+export function generateSecretHex32() {
+    return api().generateSecretHex32?.() || '';
+}
+
 export function getUrlTestChoices() {
     return Array.isArray(api().URLTEST_CHOICES) ? api().URLTEST_CHOICES : [];
 }

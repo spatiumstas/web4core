@@ -1,9 +1,11 @@
+const FORWARD_HEADERS = ["x-hwid", "x-device-os", "x-ver-os", "x-device-model"];
+
 export default {
     async fetch(request) {
       const corsHeaders = {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, OPTIONS",
-        "Access-Control-Allow-Headers": "x-hwid, x-device-model"
+        "Access-Control-Allow-Headers": FORWARD_HEADERS.join(", ")
       };
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
 
@@ -18,7 +20,7 @@ export default {
         "Accept-Encoding": "identity",
         "Connection": "close"
       };
-      for (const name of ["x-hwid", "x-device-model"]) {
+      for (const name of FORWARD_HEADERS) {
         const value = request.headers.get(name);
         if (value) headers[name] = value;
       }

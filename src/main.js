@@ -139,7 +139,7 @@ const CORE_PROTOCOL_SUPPORT = {
         extendedOnly: ['mieru', 'sdns'],
     },
     xray: {
-        base: ['vmess', 'vless', 'trojan', 'ss', 'socks', 'http', 'hy2'],
+        base: ['vmess', 'vless', 'trojan', 'ss', 'socks', 'http', 'hy2', 'wireguard', 'masque'],
     },
     mihomo: {
         base: ['vmess', 'vless', 'trojan', 'anytls', 'ss', 'socks', 'http', 'hy2', 'tuic', 'wireguard', 'masque', 'mieru', 'trusttunnel'],
@@ -197,6 +197,31 @@ function parseTlsQueryExtras(q) {
             forceQuery: getFirstTrimmedQueryValue(q, ['echForceQuery', 'ech-force-query', 'ech_force_query'])
         }
     };
+}
+
+function parseFinalmaskQuery(q) {
+    const asObj = (raw) => (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : null;
+    const fm = asObj(tryJSON(q.get('fm') || q.get('finalmask') || '')) || {};
+    const qParams = asObj(tryJSON(q.get('quicParams') || q.get('quic_params') || '')) || {};
+    const out = {};
+    const tcp = tryJSON(q.get('finalmask_tcp') || q.get('finalmask-tcp') || '') || fm.tcp || [];
+    const udp = tryJSON(q.get('finalmask_udp') || q.get('finalmask-udp') || '') || fm.udp || [];
+    if (Array.isArray(tcp) && tcp.length) out.tcp = tcp;
+    if (Array.isArray(udp) && udp.length) out.udp = udp;
+    const quicParams = {};
+    const fmQuic = asObj(fm.quicParams);
+    if (fmQuic) Object.assign(quicParams, fmQuic);
+    Object.assign(quicParams, qParams);
+    const congestion = (q.get('congestion') || '').trim().toLowerCase();
+    const brutalUp = (q.get('brutal_up') || q.get('brutalUp') || q.get('up') || '').trim();
+    const brutalDown = (q.get('brutal_down') || q.get('brutalDown') || q.get('down') || '').trim();
+    const bbrProfile = (q.get('bbr-profile') || q.get('bbr_profile') || '').trim().toLowerCase();
+    if (congestion && !quicParams.congestion) quicParams.congestion = congestion;
+    if (brutalUp && !quicParams.brutalUp) quicParams.brutalUp = brutalUp;
+    if (brutalDown && !quicParams.brutalDown) quicParams.brutalDown = brutalDown;
+    if (bbrProfile && !quicParams.bbrProfile) quicParams.bbrProfile = bbrProfile;
+    if (Object.keys(quicParams).length) out.quicParams = quicParams;
+    return Object.keys(out).length ? out : null;
 }
 
 function asInt(n, def = 0) {
@@ -970,14 +995,7 @@ function parseHysteria2(urlStr) {
     const q = getQuery(u);
     const pwd = u.password ? (safeDecodeURIComponent(u.username || '') + ':' + safeDecodeURIComponent(u.password)) : safeDecodeURIComponent(u.username || '');
     const tlsExtras = parseTlsQueryExtras(q);
-    const qParams = tryJSON(q.get('quicParams') || q.get('quic_params') || '') || {};
-    const fmTcp = tryJSON(q.get('finalmask_tcp') || q.get('finalmask-tcp') || '') || [];
-    const fmUdp = tryJSON(q.get('finalmask_udp') || q.get('finalmask-udp') || '') || [];
-    const hy2Finalmask = {};
-    if (Array.isArray(fmTcp) && fmTcp.length) hy2Finalmask.tcp = fmTcp;
-    if (Array.isArray(fmUdp) && fmUdp.length) hy2Finalmask.udp = fmUdp;
-    const hy2QuicParams = (qParams && typeof qParams === 'object') ? { ...qParams } : {};
-    const congestion = (q.get('congestion') || '').trim().toLowerCase();
+    const hy2Finalmask = parseFinalmaskQuery(q) || {};
     const brutalUp = (q.get('brutal_up') || q.get('brutalUp') || q.get('up') || '').trim();
     const brutalDown = (q.get('brutal_down') || q.get('brutalDown') || q.get('down') || '').trim();
     const hopPort = (q.get('mport') || '').trim();
@@ -991,17 +1009,15 @@ function parseHysteria2(urlStr) {
             hopIntervalValue = asInt(hopIntervalRaw, 0);
         }
     }
-    if (congestion && !hy2QuicParams.congestion) hy2QuicParams.congestion = congestion;
-    if (brutalUp && !hy2QuicParams.brutalUp) hy2QuicParams.brutalUp = brutalUp;
-    if (brutalDown && !hy2QuicParams.brutalDown) hy2QuicParams.brutalDown = brutalDown;
-    if (hopPort || hopIntervalValue !== null) {
-        if (!hy2QuicParams.udpHop || typeof hy2QuicParams.udpHop !== 'object') hy2QuicParams.udpHop = {};
-        if (hopPort && !hy2QuicParams.udpHop.ports) hy2QuicParams.udpHop.ports = hopPort;
-        if (hopIntervalValue !== null && hy2QuicParams.udpHop.interval === undefined) {
-            hy2QuicParams.udpHop.interval = hopIntervalValue;
+    if (hopPort) {
+        const udpMasks = Array.isArray(hy2Finalmask.udp) ? [...hy2Finalmask.udp] : [];
+        if (!udpMasks.some(m => m && String(m.type || '').toLowerCase() === 'udphop')) {
+            const settings = { mode: 'intervalRemote', remotePorts: hopPort };
+            if (hopIntervalValue !== null) settings.interval = hopIntervalValue;
+            udpMasks.push({ type: 'udphop', settings });
+            hy2Finalmask.udp = udpMasks;
         }
     }
-    if (Object.keys(hy2QuicParams).length) hy2Finalmask.quicParams = hy2QuicParams;
     return {
         proto: 'hy2',
         host: u.hostname,
@@ -1525,7 +1541,7 @@ function buildStreamFromQuery(q, isTrojan) {
             if (xPaddingPlacement) stream.xhttpXPaddingPlacement = xPaddingPlacement;
             const xPaddingMethod = toStringValue(xhttpExtra.xPaddingMethod);
             if (xPaddingMethod) stream.xhttpXPaddingMethod = xPaddingMethod;
-            const uplinkHttpMethod = toStringValue(xhttpExtra.uplinkHttpMethod);
+            const uplinkHttpMethod = toStringValue(xhttpExtra.uplinkHTTPMethod || xhttpExtra.uplinkHttpMethod);
             if (uplinkHttpMethod) stream.xhttpUplinkHttpMethod = uplinkHttpMethod;
             const sessionPlacement = toStringValue(xhttpExtra.sessionPlacement || xhttpExtra.sessionIDPlacement);
             if (sessionPlacement) stream.xhttpSessionPlacement = sessionPlacement;
@@ -1635,28 +1651,6 @@ function buildStreamFromQuery(q, isTrojan) {
             }
         }
 
-        const xhttpQParams = tryJSON(q.get('quicParams') || q.get('quic_params') || '') || {};
-        const xhttpFm = toObject(tryJSON(q.get('fm') || q.get('finalmask') || '')) || {};
-        const xhttpFinalmask = {};
-        const xhttpTcp = tryJSON(q.get('finalmask_tcp') || q.get('finalmask-tcp') || '') || xhttpFm.tcp || [];
-        const xhttpUdp = tryJSON(q.get('finalmask_udp') || q.get('finalmask-udp') || '') || xhttpFm.udp || [];
-        if (Array.isArray(xhttpTcp) && xhttpTcp.length) xhttpFinalmask.tcp = xhttpTcp;
-        if (Array.isArray(xhttpUdp) && xhttpUdp.length) xhttpFinalmask.udp = xhttpUdp;
-        const xhttpQuicParams = {};
-        if (xhttpFm.quicParams && typeof xhttpFm.quicParams === 'object' && !Array.isArray(xhttpFm.quicParams)) {
-            Object.assign(xhttpQuicParams, xhttpFm.quicParams);
-        }
-        if (xhttpQParams && typeof xhttpQParams === 'object' && !Array.isArray(xhttpQParams)) {
-            Object.assign(xhttpQuicParams, xhttpQParams);
-        }
-        const xhttpCongestion = (q.get('congestion') || '').trim().toLowerCase();
-        const xhttpBrutalUp = (q.get('brutal_up') || q.get('brutalUp') || q.get('up') || '').trim();
-        const xhttpBrutalDown = (q.get('brutal_down') || q.get('brutalDown') || q.get('down') || '').trim();
-        if (xhttpCongestion && !xhttpQuicParams.congestion) xhttpQuicParams.congestion = xhttpCongestion;
-        if (xhttpBrutalUp && !xhttpQuicParams.brutalUp) xhttpQuicParams.brutalUp = xhttpBrutalUp;
-        if (xhttpBrutalDown && !xhttpQuicParams.brutalDown) xhttpQuicParams.brutalDown = xhttpBrutalDown;
-        if (Object.keys(xhttpQuicParams).length) xhttpFinalmask.quicParams = xhttpQuicParams;
-        if (Object.keys(xhttpFinalmask).length) stream.finalmask = xhttpFinalmask;
     } else if (type === 'httpupgrade') {
         stream.path = q.get('path') || '';
         stream.host = q.get('host') || '';
@@ -1670,6 +1664,8 @@ function buildStreamFromQuery(q, isTrojan) {
             stream.host = q.get('host') || '';
         }
     }
+    const finalmask = parseFinalmaskQuery(q);
+    if (finalmask) stream.finalmask = finalmask;
     return stream;
 }
 

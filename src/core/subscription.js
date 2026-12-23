@@ -190,13 +190,22 @@ function httpReason(status) {
 }
 
 function getSubscriptionHeaders(url, opts) {
+    if (opts && opts.headers && typeof opts.headers === 'object') {
+        const entries = [];
+        for (const [rawKey, rawVal] of Object.entries(opts.headers)) {
+            const key = String(rawKey || '').trim();
+            const val = String(rawVal ?? '').replace(/[\r\n]+/g, ' ').trim();
+            if (key && val) entries.push([key, val]);
+        }
+        return Object.fromEntries(entries);
+    }
     const hwids = opts?.subscriptionHwids;
     const hwid = hwids?.get(url) || generateSecretHex32();
     hwids?.set(url, hwid);
     const deviceModel = typeof opts?.deviceModel === 'string' ? opts.deviceModel.trim() : '';
     return {
-        'x-hwid': hwid,
-        ...(deviceModel ? { 'x-device-model': deviceModel } : {})
+        'X-HWID': hwid,
+        ...(deviceModel ? { 'X-Device-Model': deviceModel } : {})
     };
 }
 

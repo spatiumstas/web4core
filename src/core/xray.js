@@ -7,17 +7,33 @@ function buildXrayOutbound(bean) {
     const applyXrayEch = (tlsSettings, ech) => {
         if (!tlsSettings || !ech) return;
         if (ech.configList) tlsSettings.echConfigList = ech.configList;
-        if (ech.forceQuery) tlsSettings.echForceQuery = ech.forceQuery;
+    };
+    const normalizeTcpMask = (mask) => {
+        if (!mask || typeof mask !== 'object') return mask;
+        if (String(mask.type || '').toLowerCase() === 'fragment' && mask.settings && typeof mask.settings === 'object') {
+            const st = { ...mask.settings };
+            // Xray FragmentMask expects `delay`, while some VLESS links pass legacy `interval`
+            if (st.delay === undefined && st.delays === undefined && st.interval !== undefined) {
+                st.delay = st.interval;
+                delete st.interval;
+            }
+            return { ...mask, settings: st };
+        }
+        return mask;
     };
     const applyFinalmask = (streamSettingsTarget, source) => {
         if (!streamSettingsTarget || !source || typeof source !== 'object') return;
         const fm = source.finalmask;
         if (!fm || typeof fm !== 'object') return;
         const out = {};
-        if (Array.isArray(fm.tcp) && fm.tcp.length) out.tcp = fm.tcp;
+        if (Array.isArray(fm.tcp) && fm.tcp.length) out.tcp = fm.tcp.map(normalizeTcpMask);
         if (Array.isArray(fm.udp) && fm.udp.length) out.udp = fm.udp;
         if (fm.quicParams && typeof fm.quicParams === 'object' && Object.keys(fm.quicParams).length) {
-            out.quicParams = fm.quicParams;
+            const qp = { ...fm.quicParams };
+            if (qp.bbrProfile && !['conservative', 'standard', 'aggressive'].includes(String(qp.bbrProfile).toLowerCase())) {
+                delete qp.bbrProfile;
+            }
+            if (Object.keys(qp).length) out.quicParams = qp;
         }
         if (Object.keys(out).length) streamSettingsTarget.finalmask = out;
     };
@@ -50,8 +66,8 @@ function buildXrayOutbound(bean) {
             ['xPaddingPlacement', 'xhttpXPaddingPlacement'],
             ['xPaddingMethod', 'xhttpXPaddingMethod'],
             ['uplinkHTTPMethod', 'xhttpUplinkHttpMethod'],
-            ['sessionPlacement', 'xhttpSessionPlacement'],
-            ['sessionKey', 'xhttpSessionKey'],
+            ['sessionIDPlacement', 'xhttpSessionPlacement'],
+            ['sessionIDKey', 'xhttpSessionKey'],
             ['seqPlacement', 'xhttpSeqPlacement'],
             ['seqKey', 'xhttpSeqKey'],
             ['uplinkDataPlacement', 'xhttpUplinkDataPlacement'],
@@ -59,6 +75,10 @@ function buildXrayOutbound(bean) {
             ['scMaxEachPostBytes', 'xhttpScMaxEachPostBytes'],
             ['scMinPostsIntervalMs', 'xhttpScMinPostsIntervalMs']
         ].forEach(([dst, src]) => put(xhttpSettings, dst, source[src]));
+        if (source.xhttpSessionTable && Number.isFinite(source.xhttpSessionLength) && source.xhttpSessionLength > 0) {
+            xhttpSettings.sessionIDTable = source.xhttpSessionTable;
+            xhttpSettings.sessionIDLength = source.xhttpSessionLength;
+        }
         if (source.xhttpNoSseHeader === true) xhttpSettings.noSSEHeader = true;
         put(xhttpSettings, 'scMaxBufferedPosts', source.xhttpScMaxBufferedPosts, (v) => Number.isFinite(v) && v > 0);
         put(xhttpSettings, 'scStreamUpServerSecs', source.xhttpScStreamUpServerSecs);
@@ -117,12 +137,27 @@ function buildXrayOutbound(bean) {
             network: 'xhttp',
             xhttpSettings
         };
-        if (security === 'tls' && tlsSettings) {
-            config.security = 'tls';
-            config.tlsSettings = {...tlsSettings};
-        } else if (security === 'reality' && realitySettings) {
-            config.security = 'reality';
-            config.realitySettings = {...realitySettings};
+        const dlSec = String(download.security || '').toLowerCase() || security;
+        if (dlSec === 'tls') {
+            const dlTls = { ...(tlsSettings || {}) };
+            if (download.servername) dlTls.serverName = download.servername;
+            if (download.client_fingerprint) dlTls.fingerprint = download.client_fingerprint;
+            if (Array.isArray(download.alpn) && download.alpn.length) dlTls.alpn = download.alpn;
+            if (Object.keys(dlTls).length) {
+                config.security = 'tls';
+                config.tlsSettings = dlTls;
+            }
+        } else if (dlSec === 'reality') {
+            const dlReality = { ...(realitySettings || { show: false }) };
+            const dr = download.reality || {};
+            if (dr.pbk || dr.public_key) dlReality.publicKey = dr.pbk || dr.public_key;
+            if (dr.sid || dr.short_id) dlReality.shortId = dr.sid || dr.short_id;
+            if (download.servername) dlReality.serverName = download.servername;
+            if (download.client_fingerprint) dlReality.fingerprint = download.client_fingerprint;
+            if (dlReality.publicKey) {
+                config.security = 'reality';
+                config.realitySettings = dlReality;
+            }
         }
         return config;
     };
@@ -144,13 +179,20 @@ function buildXrayOutbound(bean) {
                 auth: bean.auth?.password || '',
             }
         };
-        if (h.obfsPassword) {
-            streamSettings.udpmasks = [{
-                type: 'salamander',
-                settings: {password: h.obfsPassword}
-            }];
-        }
         applyFinalmask(streamSettings, h);
+        if (h.obfsPassword) {
+            const existingUdp = Array.isArray(streamSettings.finalmask?.udp) ? streamSettings.finalmask.udp : [];
+            if (!existingUdp.some(m => m && String(m.type || '').toLowerCase() === 'salamander')) {
+                const salSettings = { password: h.obfsPassword };
+                if (Number.isFinite(h.obfsMinPacketSize) && h.obfsMinPacketSize > 0 && Number.isFinite(h.obfsMaxPacketSize) && h.obfsMaxPacketSize >= h.obfsMinPacketSize) {
+                    salSettings.packetSize = `${h.obfsMinPacketSize}-${h.obfsMaxPacketSize}`;
+                }
+                streamSettings.finalmask = {
+                    ...(streamSettings.finalmask || {}),
+                    udp: [{ type: 'salamander', settings: salSettings }, ...existingUdp]
+                };
+            }
+        }
         applyXrayEch(streamSettings.tlsSettings, h.ech);
         if (streamSettings.tlsSettings) {
             if (!streamSettings.tlsSettings.serverName) delete streamSettings.tlsSettings.serverName;
@@ -158,9 +200,33 @@ function buildXrayOutbound(bean) {
             if (!streamSettings.tlsSettings.pinnedPeerCertSha256) delete streamSettings.tlsSettings.pinnedPeerCertSha256;
             if (!streamSettings.tlsSettings.verifyPeerCertByName) delete streamSettings.tlsSettings.verifyPeerCertByName;
             if (!streamSettings.tlsSettings.echConfigList) delete streamSettings.tlsSettings.echConfigList;
-            if (!streamSettings.tlsSettings.echForceQuery) delete streamSettings.tlsSettings.echForceQuery;
             if (Object.keys(streamSettings.tlsSettings).length === 0) delete streamSettings.tlsSettings;
         }
+    } else if (bean.proto === 'masque') {
+        const mq = bean.masque || {};
+        const warpAddress = [mq.ip, mq.ipv6].filter(Boolean);
+        const masqueSettings = {};
+        if (mq.privateKey || mq.publicKey || warpAddress.length) {
+            masqueSettings.warp = {
+                privateKey: mq.privateKey || '',
+                publicKey: mq.publicKey || '',
+                address: warpAddress,
+            };
+        }
+        streamSettings = {
+            network: 'masque',
+            security: 'tls',
+            tlsSettings: {
+                serverName: mq.sni || undefined,
+                verifyPeerCertByName: (mq.nameCertVerify || '').trim() || undefined,
+            },
+            masqueSettings,
+        };
+        if (!streamSettings.tlsSettings.serverName) delete streamSettings.tlsSettings.serverName;
+        if (!streamSettings.tlsSettings.verifyPeerCertByName) delete streamSettings.tlsSettings.verifyPeerCertByName;
+        if (Object.keys(streamSettings.tlsSettings).length === 0) delete streamSettings.tlsSettings;
+    } else if (bean.proto === 'wireguard') {
+        streamSettings = null;
     } else {
         const hasReality = !!(s.reality && s.reality.pbk);
         const sec = hasReality ? 'reality' : (s.security === 'tls' ? 'tls' : '');
@@ -241,14 +307,10 @@ function buildXrayOutbound(bean) {
             protocol: 'vmess',
             tag: (bean.name || 'vmess'),
             settings: {
-                vnext: [{
-                    address: bean.host,
-                    port: bean.port,
-                    users: [{
-                        id: bean.auth.uuid,
-                        security: bean.auth.security || 'auto'
-                    }]
-                }]
+                address: bean.host,
+                port: bean.port,
+                id: bean.auth.uuid,
+                security: bean.auth.security || 'auto'
             }
         };
     } else if (bean.proto === 'vless') {
@@ -260,31 +322,28 @@ function buildXrayOutbound(bean) {
         outbound = {
             protocol: 'vless',
             tag: (bean.name || 'vless'),
-            settings: { vnext: [{ address: bean.host, port: bean.port, users: [user] }] }
+            settings: { address: bean.host, port: bean.port, ...user }
         };
     } else if (bean.proto === 'trojan') outbound = {
         protocol: 'trojan',
         tag: (bean.name || 'trojan'),
-        settings: { servers: [{ address: bean.host, port: bean.port, password: bean.auth.password }] }
+        settings: { address: bean.host, port: bean.port, password: bean.auth.password }
     }; else if (bean.proto === 'ss') outbound = {
         protocol: 'shadowsocks',
         tag: (bean.name || 'ss'),
         settings: {
-            servers: [{
-                address: bean.host,
-                port: bean.port,
-                method: bean.ss.method,
-                password: bean.ss.password,
-                uot: Number.isFinite(bean.ss?.uot) && bean.ss.uot > 0,
-                uotVersion: Number.isFinite(bean.ss?.uot) && bean.ss.uot > 0 ? bean.ss.uot : 0,
-            }]
+            address: bean.host,
+            port: bean.port,
+            method: bean.ss.method,
+            password: bean.ss.password,
         }
     }; else if (bean.proto === 'socks' || bean.proto === 'http') {
         const s = { address: bean.host, port: bean.port };
         if (bean.socks?.username && bean.socks?.password) {
-            s.users = [{ user: bean.socks.username, pass: bean.socks.password }];
+            s.user = bean.socks.username;
+            s.pass = bean.socks.password;
         }
-        outbound = { protocol: bean.proto, tag: (bean.name || bean.proto), settings: { servers: [s] } };
+        outbound = { protocol: bean.proto, tag: (bean.name || bean.proto), settings: s };
     } else if (bean.proto === 'hy2') {
         outbound = {
             protocol: 'hysteria',
@@ -295,12 +354,46 @@ function buildXrayOutbound(bean) {
                 port: bean.port || 443
             }
         };
+    } else if (bean.proto === 'wireguard') {
+        const wg = bean.wireguard || {};
+        const formatEndpoint = (h, p) => {
+            const host = String(h || '').trim();
+            const addr = (host.includes(':') && !host.startsWith('[')) ? `[${host}]` : host;
+            return `${addr}:${p || 51820}`;
+        };
+        const rawPeers = (Array.isArray(wg.peers) && wg.peers.length)
+            ? wg.peers
+            : [{ server: bean.host, port: bean.port, publicKey: wg.publicKey, preSharedKey: wg.preSharedKey, allowedIPs: wg.allowedIPs }];
+        const peers = rawPeers.map((peer) => {
+            const out = {
+                publicKey: peer.publicKey || '',
+                endpoint: formatEndpoint(peer.server || bean.host, peer.port || bean.port),
+            };
+            if (peer.preSharedKey) out.preSharedKey = peer.preSharedKey;
+            if (Array.isArray(peer.allowedIPs) && peer.allowedIPs.length) out.allowedIPs = peer.allowedIPs;
+            if (Number.isFinite(wg.persistentKeepalive) && wg.persistentKeepalive > 0) out.keepAlive = wg.persistentKeepalive;
+            return out;
+        });
+        const address = (Array.isArray(wg.addresses) && wg.addresses.length)
+            ? wg.addresses
+            : [wg.ip, wg.ipv6].filter(Boolean);
+        const settings = { secretKey: wg.privateKey || '', peers };
+        if (address.length) settings.address = address;
+        if (Number.isFinite(wg.mtu) && wg.mtu > 0) settings.mtu = wg.mtu;
+        if (wg.reserved !== undefined) settings.reserved = wg.reserved;
+        if (Array.isArray(wg.dns) && wg.dns.length) settings.remoteDNS = wg.dns;
+        outbound = { protocol: 'wireguard', tag: (bean.name || 'wireguard'), settings };
+    } else if (bean.proto === 'masque') {
+        const mq = bean.masque || {};
+        const settings = { address: bean.host, port: bean.port || 443 };
+        if (Array.isArray(mq.dns) && mq.dns.length) settings.remoteDNS = mq.dns;
+        outbound = { protocol: 'masque', tag: (bean.name || 'masque'), settings };
     } else if (bean.proto === 'tuic') {
         throw new Error(bean.proto + ' not supported in Xray');
     } else {
         throw new Error('Unknown protocol: ' + bean.proto);
     }
-    outbound.streamSettings = streamSettings;
+    if (streamSettings) outbound.streamSettings = streamSettings;
     return outbound;
 }
 

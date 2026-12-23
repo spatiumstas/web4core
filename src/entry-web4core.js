@@ -3,6 +3,7 @@ import './parseuri.min.js';
 import {
   buildBeansFromInput,
   computeTag,
+  generateSecretHex32,
   getAllowedCoreProtocols,
   URLTEST,
   URLTEST_CHOICES,
@@ -21,6 +22,7 @@ globalThis.web4core = Object.assign({}, globalThis.web4core || {}, {
   buildBeansFromInput,
   validateBean,
   computeTag,
+  generateSecretHex32,
   getAllowedCoreProtocols,
   URLTEST,
   URLTEST_CHOICES,

@@ -16,6 +16,7 @@ import {
 } from '../services/subscription-input.js';
 import { getCore, isMihomoSubscriptionMode } from '../components/core-toggle.js';
 import { getUrlTest } from '../components/url-test-picker.js';
+import { RequestHeadersError } from '../components/request-headers.js';
 import {
     hideOutput,
     markInputError,
@@ -24,6 +25,8 @@ import {
     setGenerateEnabled,
 } from '../components/output-panel.js';
 import {
+    focusMihomoHeadersError,
+    getMihomoHeaders,
     getMihomoTunStack,
     setMihomoPerProxyPortVisible,
     setMihomoPerProxyTunVisible,
@@ -54,7 +57,7 @@ function getFormOptions(core) {
     return {
         tunName: el.tunName?.value.trim() || '',
         excludeFilter: core === 'mihomo' ? el.mihomoExcludeFilter?.value.trim() || '' : '',
-        deviceModel: core === 'mihomo' ? el.mihomoDeviceModel?.value.trim() || '' : '',
+        headers: isMihomoSubscriptionMode() ? getMihomoHeaders() : undefined,
         addTun,
         addSocks,
         genClashSecret: !!el.cbClashSecret?.checked,
@@ -138,7 +141,7 @@ function validateMihomoSubscriptionMode(raw, showOutput, options) {
         perProxyPort,
         perProxyListeners: perProxyPort || options.mihomoPerProxyTun,
         excludeFilter: options.excludeFilter,
-        deviceModel: options.deviceModel,
+        headers: options.headers,
         urlTest: options.urlTest,
     });
     if (!config) throw new Error('Failed to build subscription config');
@@ -163,7 +166,6 @@ export function validateField(showOutput) {
     const raw = el.links?.value || '';
     const hasText = !!raw.trim();
     const core = getCore();
-    const options = getFormOptions(core);
 
     try {
         const wgBeans = Array.isArray(state.wgBeans) ? state.wgBeans : [];
@@ -178,6 +180,7 @@ export function validateField(showOutput) {
             return false;
         }
 
+        const options = getFormOptions(core);
         if (isMihomoSubscriptionMode()) {
             return validateMihomoSubscriptionMode(raw, showOutput, options);
         }
@@ -230,7 +233,7 @@ export function validateField(showOutput) {
                 perProxyPort: !!el.cbMihomoPerProxyPort?.checked,
                 mihomoSubscriptionMode: isMihomoSubscriptionMode(),
                 excludeFilter: options.excludeFilter,
-                deviceModel: options.deviceModel,
+                headers: options.headers,
                 urlTest: options.urlTest,
             },
         });
@@ -244,10 +247,12 @@ export function validateField(showOutput) {
         markInputError(false);
         return true;
     } catch (e) {
-        setError((e && e.message ? e.message : String(e)));
+        const headersError = e instanceof RequestHeadersError;
+        setError(e && e.message ? e.message : String(e));
         setGenerateEnabled(false);
         if (showOutput) hideOutput();
-        markInputError(true);
+        markInputError(!headersError);
+        if (headersError && showOutput) focusMihomoHeadersError();
         return false;
     }
 }
