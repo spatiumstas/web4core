@@ -241,14 +241,10 @@ function buildXrayOutbound(bean) {
             protocol: 'vmess',
             tag: (bean.name || 'vmess'),
             settings: {
-                vnext: [{
-                    address: bean.host,
-                    port: bean.port,
-                    users: [{
-                        id: bean.auth.uuid,
-                        security: bean.auth.security || 'auto'
-                    }]
-                }]
+                address: bean.host,
+                port: bean.port,
+                id: bean.auth.uuid,
+                security: bean.auth.security || 'auto'
             }
         };
     } else if (bean.proto === 'vless') {
@@ -260,31 +256,30 @@ function buildXrayOutbound(bean) {
         outbound = {
             protocol: 'vless',
             tag: (bean.name || 'vless'),
-            settings: { vnext: [{ address: bean.host, port: bean.port, users: [user] }] }
+            settings: { address: bean.host, port: bean.port, ...user }
         };
     } else if (bean.proto === 'trojan') outbound = {
         protocol: 'trojan',
         tag: (bean.name || 'trojan'),
-        settings: { servers: [{ address: bean.host, port: bean.port, password: bean.auth.password }] }
+        settings: { address: bean.host, port: bean.port, password: bean.auth.password }
     }; else if (bean.proto === 'ss') outbound = {
         protocol: 'shadowsocks',
         tag: (bean.name || 'ss'),
         settings: {
-            servers: [{
-                address: bean.host,
-                port: bean.port,
-                method: bean.ss.method,
-                password: bean.ss.password,
-                uot: Number.isFinite(bean.ss?.uot) && bean.ss.uot > 0,
-                uotVersion: Number.isFinite(bean.ss?.uot) && bean.ss.uot > 0 ? bean.ss.uot : 0,
-            }]
+            address: bean.host,
+            port: bean.port,
+            method: bean.ss.method,
+            password: bean.ss.password,
+            uot: Number.isFinite(bean.ss?.uot) && bean.ss.uot > 0,
+            uotVersion: Number.isFinite(bean.ss?.uot) && bean.ss.uot > 0 ? bean.ss.uot : 0,
         }
     }; else if (bean.proto === 'socks' || bean.proto === 'http') {
         const s = { address: bean.host, port: bean.port };
         if (bean.socks?.username && bean.socks?.password) {
-            s.users = [{ user: bean.socks.username, pass: bean.socks.password }];
+            s.user = bean.socks.username;
+            s.pass = bean.socks.password;
         }
-        outbound = { protocol: bean.proto, tag: (bean.name || bean.proto), settings: { servers: [s] } };
+        outbound = { protocol: bean.proto, tag: (bean.name || bean.proto), settings: s };
     } else if (bean.proto === 'hy2') {
         outbound = {
             protocol: 'hysteria',

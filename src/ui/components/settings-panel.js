@@ -106,6 +106,30 @@ export function initSettingsPanel({ validateField, updatePlaceholder, closeUrlTe
         el.outBlock?.classList.add('hidden');
         validateField(false);
     });
+    const excludeMenu = document.getElementById('mihomoExcludeMenu');
+    if (el.mihomoExcludeFilter && excludeMenu) {
+        const setMenu = open => {
+            excludeMenu.hidden = !open;
+            if (!open) return;
+            const r = el.mihomoExcludeFilter.getBoundingClientRect();
+            excludeMenu.style.minWidth = `${r.width}px`;
+            excludeMenu.style.left = `${r.left}px`;
+            const h = excludeMenu.offsetHeight;
+            excludeMenu.style.top = `${r.bottom + 6 + h > window.innerHeight ? r.top - 6 - h : r.bottom + 6}px`;
+        };
+        el.mihomoExcludeFilter.addEventListener('focus', () => setMenu(true));
+        el.mihomoExcludeFilter.addEventListener('click', () => setMenu(true));
+        excludeMenu.addEventListener('click', e => {
+            const v = e.target.closest('button')?.dataset.v;
+            if (!v) return;
+            el.mihomoExcludeFilter.value = v;
+            el.mihomoExcludeFilter.dispatchEvent(new Event('input', { bubbles: true }));
+            setMenu(false);
+        });
+        document.addEventListener('pointerdown', e => {
+            if (!el.mihomoExcludeFilterField.contains(e.target)) setMenu(false);
+        });
+    }
     el.mihomoDeviceModel?.addEventListener('input', () => {
         el.outBlock?.classList.add('hidden');
         validateField(false);
